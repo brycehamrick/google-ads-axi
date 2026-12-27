@@ -1,0 +1,16 @@
+# gitleaks configuration (CI `secrets` job). The default rule set stays on
+# (`[extend] useDefault`); without it a custom config would disable every rule.
+# The redaction tests in test/ deliberately contain fake credential-shaped
+# strings (token canaries, a generated PEM block, a mock service-account JSON),
+# and the npm lockfile carries integrity hashes. Everything else is scanned.
+title = "google-ads-axi"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "test fixtures for redaction (fake tokens, generated keys) and the npm lockfile"
+paths = [
+  '''(^|/)test/.*''',
+  '''(^|/)package-lock\.json$''',
+]
