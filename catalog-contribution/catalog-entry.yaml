@@ -1,0 +1,13 @@
+# Append this entry to the END of the `community:` list in
+# https://github.com/kunchenguid/axi/blob/main/catalog.yaml
+# (keep indentation: two spaces before the dash, matching sibling entries;
+#  the list is chronological, not alphabetical)
+#
+# The maintainer adds the `admission:` block after review; contributors only
+# provide the fields below. Update `url` if the GitHub repo name changes.
+
+  - name: google-ads-axi
+    url: https://github.com/brycehamrick/google-ads-axi
+    author: brycehamrick
+    domain: Google Ads / Advertising
+    description: "Run GAQL searches and reports with flat rows, look up selectable fields, browse accounts, campaigns, and assets, create typed assets and upload videos, manage labels, add or remove negative keywords and shared negative sets with blast-radius and keyword-conflict guardrails, and reach every Google Ads API v26 REST method through a catalog-driven generic engine - propose-and-confirm and --dry-run gated mutations with token-efficient TOON output."

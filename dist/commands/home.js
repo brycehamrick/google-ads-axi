@@ -1,0 +1,116 @@
+import { authMethodOf } from "../lib/env.js";
+import { stableRows } from "../lib/present.js";
+import { DOCS_DEV_TOKEN, DOCS_SA } from "../lib/env.js";
+import { listAccessibleCustomers } from "../engine/customer.js";
+import { runSearch } from "../engine/search.js";
+/**
+ * AXI principles 7, 8, 9: the no-argument home view is live content, not
+ * help. Unauthenticated runs make zero network calls; authenticated runs make
+ * a handful of cheap calls (one quota-free account lookup plus three GAQL
+ * queries) and degrade gracefully when any of them fails.
+ */
+export const COMMAND_GROUPS = "search fields customers campaigns assets labels negative-keywords shared-sets resources reference discovery api setup + ~100 generic resources (`google-ads-axi resources`)";
+const HELP = [
+    "Run `google-ads-axi search --resource campaign --fields campaign.id,campaign.name,metrics.clicks,metrics.cost_micros --where \"segments.date DURING LAST_7_DAYS\" --order-by \"metrics.cost_micros DESC\" --limit 10` to pull numbers",
+    "Run `google-ads-axi fields campaign` before querying to see selectable fields",
+    "Run `google-ads-axi campaigns list --metrics` for the campaign overview",
+];
+export async function homeCommand(_args, ctx) {
+    const method = authMethodOf(ctx.config);
+    const out = { auth: method };
+    if (ctx.config.developerToken === undefined)
+        out["developer_token"] = "missing (GOOGLE_ADS_DEVELOPER_TOKEN)";
+    else
+        out["developer_token"] = "set";
+    if (ctx.config.readOnly)
+        out["mode"] = "read-only";
+    if (ctx.config.loginCustomerId !== undefined)
+        out["login_customer_id"] = ctx.config.loginCustomerId;
+    if (method === "none") {
+        out["setup"] = `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json and GOOGLE_ADS_DEVELOPER_TOKEN=<token> (${DOCS_SA}, ${DOCS_DEV_TOKEN})`;
+        out["commands"] = COMMAND_GROUPS;
+        out["help"] = [
+            "Run `google-ads-axi --help` for the command list",
+            "Export GOOGLE_APPLICATION_CREDENTIALS and GOOGLE_ADS_DEVELOPER_TOKEN to unlock live data",
+            "Run `google-ads-axi setup hooks` for ambient context in every session",
+        ];
+        return out;
+    }
+    if (ctx.config.developerToken === undefined) {
+        out["commands"] = COMMAND_GROUPS;
+        out["help"] = ["Export GOOGLE_ADS_DEVELOPER_TOKEN (Google Ads UI > Tools > API Center) to make API calls", `Run \`google-ads-axi --help\` for the command list`];
+        return out;
+    }
+    let accessible;
+    try {
+        accessible = await listAccessibleCustomers(ctx, "google-ads-axi");
+    }
+    catch (error) {
+        out["accounts"] = `unavailable (${error instanceof Error ? error.message.split("\n")[0] : "error"}; run \`google-ads-axi customers list\` to see why)`;
+        out["commands"] = COMMAND_GROUPS;
+        out["help"] = ["Run `google-ads-axi customers list` to diagnose access", "Run `google-ads-axi --help` for the command list"];
+        return out;
+    }
+    out["accessible_accounts"] = accessible.length;
+    if (accessible.length > 0 && accessible.length <= 10)
+        out["account_ids"] = accessible;
+    const customerId = ctx.config.customerId ?? (accessible.length === 1 ? accessible[0] : undefined);
+    if (customerId === undefined) {
+        out["customer"] = "not selected (pass GOOGLE_ADS_CUSTOMER_ID when several accounts are accessible)";
+        out["commands"] = COMMAND_GROUPS;
+        out["help"] = [
+            "Run `google-ads-axi customers clients --customer <manager-id>` to browse accounts under a manager",
+            "Set GOOGLE_ADS_CUSTOMER_ID=<id> so the home view shows that account",
+            "Run `google-ads-axi --help` for the command list",
+        ];
+        return out;
+    }
+    const opts = { commandPath: "google-ads-axi", timeoutMs: 20_000 };
+    const settle = (promise) => Promise.allSettled([promise]).then((results) => results[0]);
+    const [info, byStatus, top] = await Promise.all([
+        settle(runSearch(ctx, {
+            ...opts,
+            customerId,
+            maxRows: 1,
+            query: "SELECT customer.id, customer.descriptive_name, customer.manager, customer.currency_code, customer.time_zone, customer.status, customer.test_account FROM customer",
+        })),
+        settle(runSearch(ctx, {
+            ...opts,
+            customerId,
+            maxRows: 10,
+            query: "SELECT campaign.status, metrics.clicks, metrics.impressions, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS",
+        })),
+        settle(runSearch(ctx, {
+            ...opts,
+            customerId,
+            maxRows: 5,
+            query: "SELECT campaign.id, campaign.name, campaign.status, metrics.clicks, metrics.cost_micros FROM campaign WHERE segments.date DURING LAST_7_DAYS AND campaign.status = 'ENABLED' ORDER BY metrics.cost_micros DESC LIMIT 5",
+        })),
+    ]);
+    const infoRow = info.status === "fulfilled" ? info.value.rows[0] : undefined;
+    out["customer"] = infoRow
+        ? { id: customerId, name: infoRow["customer.descriptive_name"], status: infoRow["customer.status"], manager: infoRow["customer.manager"], currency: infoRow["customer.currency_code"], time_zone: infoRow["customer.time_zone"], test_account: infoRow["customer.test_account"], source: ctx.config.customerId !== undefined ? "env" : "auto" }
+        : { id: customerId, note: "details unavailable (login-customer-id may be required for manager accounts)" };
+    if (infoRow?.["customer.manager"] === true)
+        out["hint"] = `manager account: set GOOGLE_ADS_LOGIN_CUSTOMER_ID=${customerId} when acting on it or its clients`;
+    if (byStatus.status === "fulfilled" && byStatus.value.rows.length > 0) {
+        out["last_7_days"] = stableRows(byStatus.value.rows.map((row) => ({
+            campaigns_status: row["campaign.status"],
+            clicks: row["metrics.clicks"] ?? 0,
+            impressions: row["metrics.impressions"] ?? 0,
+            cost_micros: row["metrics.cost_micros"] ?? 0,
+            conversions: row["metrics.conversions"] ?? 0,
+        })));
+    }
+    else if (byStatus.status === "rejected") {
+        out["last_7_days"] = `unavailable (${byStatus.reason instanceof Error ? byStatus.reason.message.split("\n")[0] : "error"})`;
+    }
+    if (top.status === "fulfilled") {
+        out["top_campaigns"] = stableRows(top.value.rows.map((row) => ({ id: row["campaign.id"], name: row["campaign.name"], status: row["campaign.status"], clicks: row["metrics.clicks"], cost_micros: row["metrics.cost_micros"] })));
+        if (top.value.rows.length === 0)
+            out["result"] = `0 enabled campaigns with activity in the last 7 days`;
+    }
+    out["commands"] = COMMAND_GROUPS;
+    out["help"] = HELP;
+    return out;
+}

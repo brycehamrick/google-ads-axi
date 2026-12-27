@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run catalog:check
+      - run: npm run skill:check
+      - run: npm test
+      - name: dist is up to date with src
+        run: |
+          npm run build
+          git diff --exit-code --stat -- dist
+      - name: the shipped binary answers without credentials
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ""
+          GOOGLE_ADS_ACCESS_TOKEN: ""
+          GOOGLE_ADS_DEVELOPER_TOKEN: ""
+        run: |
+          node bin/google-ads-axi.js --version
+          node bin/google-ads-axi.js --help | grep -q "GOOGLE_APPLICATION_CREDENTIALS"
+          node bin/google-ads-axi.js resources --json | grep -q '"count": 101'
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

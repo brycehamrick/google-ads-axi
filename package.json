@@ -1,0 +1,58 @@
+{
+  "name": "google-ads-axi",
+  "version": "0.1.0",
+  "description": "AXI-compliant CLI for Google Ads - GAQL search and reporting, resource field metadata, assets, video uploads, labels, negative keywords, and shared negative sets behind a propose-and-confirm safety workflow, plus every other Google Ads API v26 REST endpoint through a catalog-driven generic engine, with token-efficient TOON output.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Bryce Hamrick",
+  "keywords": [
+    "axi",
+    "google-ads",
+    "google ads",
+    "adwords",
+    "cli",
+    "agent",
+    "gaql",
+    "reporting",
+    "advertising",
+    "toon"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brycehamrick/google-ads-axi.git"
+  },
+  "bin": {
+    "google-ads-axi": "bin/google-ads-axi.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "catalog:fetch": "node scripts/fetch-discovery.mjs",
+    "catalog:generate": "node scripts/generate-catalog.mjs",
+    "catalog:check": "node scripts/generate-catalog.mjs --check",
+    "skill:check": "vitest run test/skill.test.ts",
+    "prepublishOnly": "npm run typecheck && npm test && npm run catalog:check && npm run skill:check && npm run build"
+  },
+  "dependencies": {
+    "axi-sdk-js": "^0.1.15",
+    "google-auth-library": "^11.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "yaml": "^2.9.0"
+  }
+}
