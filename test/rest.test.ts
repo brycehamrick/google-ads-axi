@@ -122,12 +122,13 @@ describe("RestGoogleAdsClient", () => {
     expect((await c.request("GET", "x")).body).toEqual({});
   });
 
-  it("decodes concatenated stream batches, throws on in-stream errors, and stops early", async () => {
+  it("decodes searchStream's JSON-array batches (and concatenated objects), throws on in-stream errors, and stops early", async () => {
+    // Live framing (verified 2026-12): one pretty-printed JSON array of batch objects, streamed in pieces.
     const c = client();
     script.push((res) => {
       res.writeHead(200, { "content-type": "application/json" });
-      res.write('{"results":[{"a":1}],"fieldMask":"a"}\n{"results":[{"a":');
-      setTimeout(() => res.end('2}]}{"requestId":"r"}'), 5);
+      res.write('[\n  {"results":[{"a":1}],"fieldMask":"a"},\n  {"results":[{"a":');
+      setTimeout(() => res.end('2}]},\n  {"requestId":"r"}\n]\n'), 5);
     });
     const batches: Record<string, unknown>[] = [];
     for await (const batch of c.stream("customers/1/googleAds:searchStream", { query: "q" })) batches.push(batch);
@@ -135,9 +136,28 @@ describe("RestGoogleAdsClient", () => {
     expect(last().method).toBe("POST");
     expect(JSON.parse(last().body.toString())).toEqual({ query: "q" });
 
+    // The whole array in one chunk (small responses) still yields every batch.
+    script.push((res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify([{ results: [{ a: 1 }] }, { results: [{ a: 2 }] }, { requestId: "r2" }]));
+    });
+    const single: Record<string, unknown>[] = [];
+    for await (const batch of c.stream("customers/1/googleAds:searchStream", { query: "q" })) single.push(batch);
+    expect(single).toHaveLength(3);
+
+    // Concatenated objects without a wrapper are accepted too.
     script.push((res) => {
       res.writeHead(200);
-      res.end('{"results":[]}{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"mid"}}');
+      res.write('{"results":[{"a":1}]}');
+      setTimeout(() => res.end('{"results":[{"a":2}]}'), 5);
+    });
+    const concat: Record<string, unknown>[] = [];
+    for await (const batch of c.stream("customers/1/googleAds:searchStream", { query: "q" })) concat.push(batch);
+    expect(concat).toHaveLength(2);
+
+    script.push((res) => {
+      res.writeHead(200);
+      res.end('[{"results":[]},{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"mid"}}]');
     });
     await expect(async () => {
       for await (const _batch of c.stream("customers/1/googleAds:searchStream", { query: "q" })) void _batch;
@@ -145,8 +165,8 @@ describe("RestGoogleAdsClient", () => {
 
     script.push((res) => {
       res.writeHead(200);
-      res.write('{"results":[{"a":1}]}');
-      setTimeout(() => res.end('{"results":[{"a":2}]}'), 5);
+      res.write('[{"results":[{"a":1}]},');
+      setTimeout(() => res.end('{"results":[{"a":2}]}]'), 5);
     });
     let count = 0;
     for await (const _batch of c.stream("customers/1/googleAds:searchStream", { query: "q" })) {

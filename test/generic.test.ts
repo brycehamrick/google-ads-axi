@@ -10,7 +10,7 @@ import { discoveryCommand } from "../src/commands/discovery.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contextFor, helpOf, mutateCalls, out, rows, unauthenticatedContext } from "./helpers.js";
+import { contextFor, helpOf, mutateCalls, out, queries, rows, unauthenticatedContext } from "./helpers.js";
 
 const handler = (resource: string) => resourceCommand(resolveResource(resource) as NonNullable<ReturnType<typeof resolveResource>>);
 
@@ -168,6 +168,38 @@ describe("home / resources / api / reference / discovery", () => {
     const failing = contextFor((call) => (call.path === "customers:listAccessibleCustomers" ? { error: new AxiError("no access", "AUTH_REQUIRED") } : undefined));
     const degraded = out(await homeCommand([], failing.ctx));
     expect(String(degraded["accounts"])).toContain("unavailable");
+  });
+
+  it("home: a manager account lists its client accounts and never asks for metrics", async () => {
+    const { ctx, calls } = contextFor((call) => {
+      if (call.path === "customers:listAccessibleCustomers") return { body: { resourceNames: ["customers/1234567890"] } };
+      if (call.kind !== "stream") return undefined;
+      const q = String((call.body as Record<string, unknown>)["query"]);
+      if (q.includes("FROM customer_client")) {
+        return { stream: [{ results: [{ customerClient: { id: "9604864041", descriptiveName: "Essentials", status: "ENABLED", manager: false, currencyCode: "USD", timeZone: "America/Los_Angeles" } }, { customerClient: { id: "4777237011", descriptiveName: "Media", status: "ENABLED", manager: false, currencyCode: "USD", timeZone: "America/New_York" } }] }] };
+      }
+      if (q.includes("FROM customer")) return { stream: [{ results: [{ customer: { id: "1234567890", descriptiveName: "North Fiord", manager: true, currencyCode: "USD", timeZone: "America/New_York", status: "ENABLED", testAccount: false } }] }] };
+      throw new Error(`manager home must not query metrics, got: ${q}`);
+    }, { customerId: undefined });
+    const home = out(await homeCommand([], ctx));
+    expect(home["customer"]).toMatchObject({ id: "1234567890", name: "North Fiord", manager: true, source: "auto" });
+    expect(rows(home["clients"])).toEqual([
+      { id: 9604864041, name: "Essentials", status: "ENABLED", manager: false, currency: "USD" },
+      { id: 4777237011, name: "Media", status: "ENABLED", manager: false, currency: "USD" },
+    ]);
+    expect(home).not.toHaveProperty("last_7_days");
+    expect(home).not.toHaveProperty("top_campaigns");
+    expect(helpOf(home)).toContain("--customer <client id>");
+    expect(queries(calls).filter((q) => q.includes("metrics"))).toHaveLength(0);
+
+    const empty = contextFor((call) => {
+      if (call.path === "customers:listAccessibleCustomers") return { body: { resourceNames: ["customers/1234567890"] } };
+      if (call.kind !== "stream") return undefined;
+      const q = String((call.body as Record<string, unknown>)["query"]);
+      return { stream: [{ results: q.includes("FROM customer_client") ? [] : [{ customer: { id: "1234567890", descriptiveName: "Empty MCC", manager: true } }] }] };
+    }, { customerId: undefined });
+    const none = out(await homeCommand([], empty.ctx));
+    expect(none["result"]).toContain("no direct client accounts");
   });
 
   it("resources lists the catalog without credentials; api is a gated raw escape hatch", async () => {

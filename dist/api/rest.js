@@ -38,24 +38,30 @@ function retryDelayMs(response) {
     return DEFAULT_RETRY_MS;
 }
 /**
- * Incremental parser for a body made of consecutive JSON objects, with or
- * without newline separators (Google's REST gateway emits them concatenated).
+ * Incremental parser for the two framings Google's REST gateway uses for
+ * `googleAds:searchStream`: one JSON array of batch objects (the live format,
+ * pretty-printed and streamed, errors included: `[{"error":{...}}]`), or
+ * consecutive top-level objects with or without newline separators. The first
+ * structural byte decides; both yield each batch object as soon as it closes.
  */
 export class JsonStreamParser {
     buffer = "";
     pos = 0;
     depth = 0;
+    /** Depth at which a complete batch sits: 0 for concatenated objects, 1 inside the array framing. */
+    base = 0;
+    framed = false;
     inString = false;
     escaped = false;
     start = -1;
-    /** Appends decoded text and returns every complete top-level object it closes. */
+    /** Appends decoded text and returns every complete batch object it closes. */
     push(text) {
         this.buffer += text;
         return this.scan();
     }
     end() {
         const rest = this.buffer.slice(this.start >= 0 ? this.start : this.pos).trim();
-        if (rest.length === 0)
+        if (rest.length === 0 || rest === "]")
             return [];
         const parsed = parseJson(rest);
         return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? [parsed] : [];
@@ -73,17 +79,29 @@ export class JsonStreamParser {
                     this.inString = false;
                 continue;
             }
+            if (!this.framed) {
+                // Leading whitespace is skipped; `[` opens the array framing, `{` the concatenated one.
+                if (ch === "[") {
+                    this.framed = true;
+                    this.base = 1;
+                    this.depth = 1;
+                    continue;
+                }
+                if (ch !== "{")
+                    continue;
+                this.framed = true;
+            }
             if (ch === '"') {
                 this.inString = true;
             }
             else if (ch === "{" || ch === "[") {
-                if (this.depth === 0)
+                if (this.depth === this.base)
                     this.start = this.pos;
                 this.depth++;
             }
             else if (ch === "}" || ch === "]") {
                 this.depth--;
-                if (this.depth === 0 && this.start >= 0) {
+                if (this.depth === this.base && this.start >= 0) {
                     const parsed = parseJson(this.buffer.slice(this.start, this.pos + 1));
                     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
                         out.push(parsed);
@@ -93,7 +111,7 @@ export class JsonStreamParser {
                     this.depth = 0;
             }
         }
-        // Keep only the unconsumed tail (an object still in progress) so long streams stay bounded.
+        // Keep only the unconsumed tail (a batch still in progress) so long streams stay bounded.
         // Everything before `pos` was already scanned, so after trimming `pos` sits at the end.
         const keepFrom = this.start >= 0 ? this.start : this.pos;
         if (keepFrom > 0) {

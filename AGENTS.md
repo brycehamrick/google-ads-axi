@@ -121,6 +121,11 @@ against a real account in CI or agent sessions.
 
 ## Conventions
 
+- Wire framing: `googleAds:searchStream` answers with ONE pretty-printed JSON array of batch
+  objects streamed in pieces (errors too: `[{"error":{...}}]`); `googleAds:search` answers with a
+  plain object. `JsonStreamParser` handles that array framing and concatenated
+  objects; `test/rest.test.ts` must script the array framing (a concatenated
+  fake hid a 0-rows bug on every GAQL command until the first live run).
 - REST + proto3 JSON: int64 arrives as strings (`clean()` / `numericString()`
   turn them into numbers in `src/lib/present.ts`), enums are names
   (`ENABLED`), field names are camelCase on the wire. GAQL uses snake_case.

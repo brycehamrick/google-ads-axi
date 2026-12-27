@@ -62,13 +62,51 @@ export async function homeCommand(_args, ctx) {
     }
     const opts = { commandPath: "google-ads-axi", timeoutMs: 20_000 };
     const settle = (promise) => Promise.allSettled([promise]).then((results) => results[0]);
-    const [info, byStatus, top] = await Promise.all([
-        settle(runSearch(ctx, {
+    const firstLine = (reason) => (reason instanceof Error ? reason.message.split("\n")[0] ?? "error" : "error");
+    // One call first: manager accounts cannot serve metrics at all, so the rest of the view branches on it.
+    const info = await settle(runSearch(ctx, {
+        ...opts,
+        customerId,
+        maxRows: 1,
+        query: "SELECT customer.id, customer.descriptive_name, customer.manager, customer.currency_code, customer.time_zone, customer.status, customer.test_account FROM customer",
+    }));
+    const infoRow = info.status === "fulfilled" ? info.value.rows[0] : undefined;
+    out["customer"] = infoRow
+        ? { id: customerId, name: infoRow["customer.descriptive_name"], status: infoRow["customer.status"], manager: infoRow["customer.manager"], currency: infoRow["customer.currency_code"], time_zone: infoRow["customer.time_zone"], test_account: infoRow["customer.test_account"], source: ctx.config.customerId !== undefined ? "env" : "auto" }
+        : {
+            id: customerId,
+            // Carry Google's reason (already redacted by the error mapper) instead of guessing.
+            note: info.status === "rejected" ? `details unavailable (${firstLine(info.reason)})` : "details unavailable (no rows returned: not accessible, or a login-customer-id is required for manager accounts)",
+        };
+    if (infoRow?.["customer.manager"] === true) {
+        // Manager: list the direct client accounts instead of asking for metrics Google will refuse.
+        const clients = await settle(runSearch(ctx, {
             ...opts,
             customerId,
-            maxRows: 1,
-            query: "SELECT customer.id, customer.descriptive_name, customer.manager, customer.currency_code, customer.time_zone, customer.status, customer.test_account FROM customer",
-        })),
+            maxRows: 20,
+            query: "SELECT customer_client.id, customer_client.descriptive_name, customer_client.status, customer_client.manager, customer_client.currency_code, customer_client.time_zone FROM customer_client WHERE customer_client.level = 1 ORDER BY customer_client.descriptive_name LIMIT 20",
+        }));
+        if (clients.status === "fulfilled" && clients.value.rows.length > 0) {
+            out["clients"] = stableRows(clients.value.rows.map((row) => ({ id: row["customer_client.id"], name: row["customer_client.descriptive_name"], status: row["customer_client.status"], manager: row["customer_client.manager"], currency: row["customer_client.currency_code"] })));
+            if (clients.value.rows.length === 20)
+                out["clients_note"] = "first 20 direct client accounts";
+        }
+        else if (clients.status === "rejected") {
+            out["clients"] = `unavailable (${firstLine(clients.reason)})`;
+        }
+        else {
+            out["result"] = `${customerId} has no direct client accounts visible to these credentials`;
+        }
+        out["commands"] = COMMAND_GROUPS;
+        out["help"] = [
+            `Switch: rerun any command with --customer <client id>, or set GOOGLE_ADS_CUSTOMER_ID=<client id> for the home view`,
+            "All levels: `google-ads-axi customers clients --level all`; one client: `google-ads-axi customers get <id>`",
+            `Metrics live on client accounts: \`google-ads-axi campaigns list --customer <client id> --metrics\``,
+            "Run `google-ads-axi --help` for the command list",
+        ];
+        return out;
+    }
+    const [byStatus, top] = await Promise.all([
         settle(runSearch(ctx, {
             ...opts,
             customerId,
@@ -82,18 +120,6 @@ export async function homeCommand(_args, ctx) {
             query: "SELECT campaign.id, campaign.name, campaign.status, metrics.clicks, metrics.cost_micros FROM campaign WHERE segments.date DURING LAST_7_DAYS AND campaign.status = 'ENABLED' ORDER BY metrics.cost_micros DESC LIMIT 5",
         })),
     ]);
-    const infoRow = info.status === "fulfilled" ? info.value.rows[0] : undefined;
-    out["customer"] = infoRow
-        ? { id: customerId, name: infoRow["customer.descriptive_name"], status: infoRow["customer.status"], manager: infoRow["customer.manager"], currency: infoRow["customer.currency_code"], time_zone: infoRow["customer.time_zone"], test_account: infoRow["customer.test_account"], source: ctx.config.customerId !== undefined ? "env" : "auto" }
-        : {
-            id: customerId,
-            // Carry Google's reason (already redacted by the error mapper) instead of guessing.
-            note: info.status === "rejected"
-                ? `details unavailable (${info.reason instanceof Error ? info.reason.message.split("\n")[0] : "error"})`
-                : "details unavailable (no rows returned: not accessible, or a login-customer-id is required for manager accounts)",
-        };
-    if (infoRow?.["customer.manager"] === true)
-        out["hint"] = `manager account: set GOOGLE_ADS_LOGIN_CUSTOMER_ID=${customerId} when acting on it or its clients`;
     if (byStatus.status === "fulfilled" && byStatus.value.rows.length > 0) {
         out["last_7_days"] = stableRows(byStatus.value.rows.map((row) => ({
             campaigns_status: row["campaign.status"],
@@ -104,7 +130,7 @@ export async function homeCommand(_args, ctx) {
         })));
     }
     else if (byStatus.status === "rejected") {
-        out["last_7_days"] = `unavailable (${byStatus.reason instanceof Error ? byStatus.reason.message.split("\n")[0] : "error"})`;
+        out["last_7_days"] = `unavailable (${firstLine(byStatus.reason)})`;
     }
     if (top.status === "fulfilled") {
         out["top_campaigns"] = stableRows(top.value.rows.map((row) => ({ id: row["campaign.id"], name: row["campaign.name"], status: row["campaign.status"], clicks: row["metrics.clicks"], cost_micros: row["metrics.cost_micros"] })));
