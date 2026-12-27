@@ -76,8 +76,11 @@ common workflows have friendlier commands with guardrails.
 ## Auth
 
 `GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` (or any Application Default
-Credentials) plus `GOOGLE_ADS_DEVELOPER_TOKEN=<token>`; add the service account's email as a user
-on the Google Ads account. `GOOGLE_ADS_ACCESS_TOKEN` accepts a pre-minted OAuth token instead.
+Credentials); add the service account's email as a user on the Google Ads account. API access is
+granted per Google Cloud project (Test by default; apply for Explorer / Basic for production
+accounts at https://console.cloud.google.com/google/ads-apis/overview). `GOOGLE_ADS_DEVELOPER_TOKEN`
+is optional legacy (developer tokens were sunset on 2026-09-09; ignored when sent).
+`GOOGLE_ADS_ACCESS_TOKEN` accepts a pre-minted OAuth token instead.
 Customer: `--customer <id>`, else `GOOGLE_ADS_CUSTOMER_ID`, else auto when the credentials see
 exactly one account. `--login-customer-id <id>` (or `GOOGLE_ADS_LOGIN_CUSTOMER_ID`) when acting
 through a manager; `--linked-customer-id` for partners. `GOOGLE_ADS_READ_ONLY=true` refuses every

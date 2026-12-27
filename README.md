@@ -12,7 +12,6 @@ principles.
 $ google-ads-axi
 description: "Google Ads for agents - GAQL search and reporting, field metadata, assets, labels, negative keywords, shared negative sets, and every other Google Ads API resource over REST"
 auth: service-account
-developer_token: set
 accessible_accounts: 1
 account_ids[1]: 1234567890
 customer[1]{id,name,status,manager,currency,source}:
@@ -46,15 +45,20 @@ session.
 
 ## Authentication
 
-1. Get an [API developer token](https://developers.google.com/google-ads/api/docs/get-started/dev-token) and export it: `GOOGLE_ADS_DEVELOPER_TOKEN`.
-2. Create a service account key ([service accounts](https://developers.google.com/google-ads/api/docs/oauth/service-accounts)), download the JSON, and export its path:
+1. Create a service account key ([service accounts](https://developers.google.com/google-ads/api/docs/oauth/service-accounts)), download the JSON, and export its path:
 
 ```
 export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
 ```
 
-3. In Google Ads: **Admin > Access and security > Add user** with the service
+2. In Google Ads: **Admin > Access and security > Add user** with the service
    account's email (or any email) and an access level.
+3. API access is granted per **Google Cloud project** (the one that owns the
+   service account). Enabling the Google Ads API gives Test access (test
+   accounts only); for production accounts apply for Explorer or Basic access on
+   the [Google Ads API Overview page](https://console.cloud.google.com/google/ads-apis/overview).
+   Developer tokens were sunset on 2026-09-09: `GOOGLE_ADS_DEVELOPER_TOKEN` is
+   optional, still sent when set, and ignored by the API.
 
 Credentials are read through Application Default Credentials, so
 `service_account` and `authorized_user` key files, `gcloud auth

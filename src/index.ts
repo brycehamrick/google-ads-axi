@@ -19,7 +19,7 @@ import { apiCommand, API_HELP } from "./commands/api.js";
 import { GROUPS, RESOURCES, type CatalogResource } from "./api/catalog.js";
 import { RESOURCE_ALIASES, resolveResource, resolveVerb } from "./engine/catalog.js";
 import { resourceCommand, resourceHelp, verbHelp } from "./engine/dispatch.js";
-import { DOCS_SA } from "./lib/env.js";
+import { CONSOLE_ADS_API, DOCS_SA } from "./lib/env.js";
 
 export const DESCRIPTION =
   "Google Ads for agents - GAQL search and reporting, field metadata, assets, labels, negative keywords, shared negative sets, and every other Google Ads API resource over REST";
@@ -122,8 +122,11 @@ ${genericHelpLines().join("\n")}
 global flags: --help, -v/--version, update (self-update)
 
 auth: GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json (or any Application Default
-Credentials) and GOOGLE_ADS_DEVELOPER_TOKEN=<token>. Add the service account's email as a user
-on the Google Ads account (${DOCS_SA}). GOOGLE_ADS_ACCESS_TOKEN accepts a pre-minted token instead.
+Credentials). Add the service account's email as a user on the Google Ads account (${DOCS_SA}).
+GOOGLE_ADS_ACCESS_TOKEN accepts a pre-minted token instead. Developer tokens were sunset on
+2026-09-09 (GOOGLE_ADS_DEVELOPER_TOKEN is optional and ignored); API access - Test, Explorer,
+Basic, Standard - is granted per Google Cloud project of these credentials:
+${CONSOLE_ADS_API}
 
 customer: --customer <id>, else GOOGLE_ADS_CUSTOMER_ID, else auto when the credentials see
 exactly one account. --login-customer-id <id> (or GOOGLE_ADS_LOGIN_CUSTOMER_ID) when acting

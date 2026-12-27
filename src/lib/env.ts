@@ -15,6 +15,9 @@ export const SCOPE = "https://www.googleapis.com/auth/adwords";
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DOCS_AUTH = "https://developers.google.com/google-ads/api/docs/oauth/overview";
 export const DOCS_DEV_TOKEN = "https://developers.google.com/google-ads/api/docs/get-started/dev-token";
+/** API access levels (Test / Explorer / Basic / Standard) are granted per Google Cloud project since the 2026-09-09 token sunset. */
+export const DOCS_ACCESS_LEVELS = "https://developers.google.com/google-ads/api/docs/api-policy/access-levels";
+export const CONSOLE_ADS_API = "https://console.cloud.google.com/google/ads-apis/overview";
 export const DOCS_SA = "https://developers.google.com/google-ads/api/docs/oauth/service-accounts";
 
 export type AuthMethod = "access-token" | "service-account" | "adc" | "none";
@@ -24,7 +27,7 @@ export interface GoogleAdsConfig {
   apiUrl: string;
   /** API version path segment used by the generic engine, e.g. v26. */
   apiVersion: string;
-  /** Developer token from GOOGLE_ADS_DEVELOPER_TOKEN (required for every call). */
+  /** Legacy developer token from GOOGLE_ADS_DEVELOPER_TOKEN. Optional since the 2026-09-09 sunset: sent when set, ignored by the API. */
   developerToken?: string;
   /** Pre-minted OAuth access token from GOOGLE_ADS_ACCESS_TOKEN (no ADC involved). */
   accessToken?: string;
@@ -210,7 +213,8 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env, apiVersion =
   if (developerToken !== undefined && developerToken.length > 0) {
     if (/^INSERT_DEVELOPER_TOKEN$/i.test(developerToken) || /\s/.test(developerToken)) {
       throw new AxiError("GOOGLE_ADS_DEVELOPER_TOKEN looks like a placeholder or contains whitespace", "VALIDATION_ERROR", [
-        `Copy the token from the Google Ads UI (Tools > API Center): ${DOCS_DEV_TOKEN}`,
+        "Developer tokens were sunset on 2026-09-09 and are ignored by the API; the variable is optional (remove it, or keep the legacy value)",
+        `API access is granted per Google Cloud project: ${CONSOLE_ADS_API}`,
       ]);
     }
     config.developerToken = developerToken;

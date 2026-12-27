@@ -2,7 +2,7 @@ import type { AxiRenderable } from "../lib/output.js";
 import { authMethodOf } from "../lib/env.js";
 import type { CommandContext } from "../context.js";
 import { stableRows } from "../lib/present.js";
-import { DOCS_DEV_TOKEN, DOCS_SA } from "../lib/env.js";
+import { DOCS_SA, CONSOLE_ADS_API } from "../lib/env.js";
 import { listAccessibleCustomers } from "../engine/customer.js";
 import { runSearch } from "../engine/search.js";
 
@@ -25,24 +25,20 @@ const HELP = [
 export async function homeCommand(_args: string[], ctx: CommandContext): Promise<AxiRenderable> {
   const method = authMethodOf(ctx.config);
   const out: Record<string, unknown> = { auth: method };
-  if (ctx.config.developerToken === undefined) out["developer_token"] = "missing (GOOGLE_ADS_DEVELOPER_TOKEN)";
-  else out["developer_token"] = "set";
+  // Developer tokens were sunset on 2026-09-09: report one only when the legacy variable is still set.
+  if (ctx.config.developerToken !== undefined) out["developer_token"] = "set (optional; ignored by the API since the 2026-09-09 sunset)";
   if (ctx.config.readOnly) out["mode"] = "read-only";
   if (ctx.config.loginCustomerId !== undefined) out["login_customer_id"] = ctx.config.loginCustomerId;
 
   if (method === "none") {
-    out["setup"] = `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json and GOOGLE_ADS_DEVELOPER_TOKEN=<token> (${DOCS_SA}, ${DOCS_DEV_TOKEN})`;
+    out["setup"] = `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json (${DOCS_SA}); API access is granted per Google Cloud project (${CONSOLE_ADS_API})`;
     out["commands"] = COMMAND_GROUPS;
     out["help"] = [
       "Run `google-ads-axi --help` for the command list",
-      "Export GOOGLE_APPLICATION_CREDENTIALS and GOOGLE_ADS_DEVELOPER_TOKEN to unlock live data",
+      "Export GOOGLE_APPLICATION_CREDENTIALS to unlock live data",
+      `Production accounts need Explorer / Basic access for the Cloud project that owns the credentials: ${CONSOLE_ADS_API}`,
       "Run `google-ads-axi setup hooks` for ambient context in every session",
     ];
-    return out;
-  }
-  if (ctx.config.developerToken === undefined) {
-    out["commands"] = COMMAND_GROUPS;
-    out["help"] = ["Export GOOGLE_ADS_DEVELOPER_TOKEN (Google Ads UI > Tools > API Center) to make API calls", `Run \`google-ads-axi --help\` for the command list`];
     return out;
   }
 
@@ -102,7 +98,14 @@ export async function homeCommand(_args: string[], ctx: CommandContext): Promise
   const infoRow = info.status === "fulfilled" ? info.value.rows[0] : undefined;
   out["customer"] = infoRow
     ? { id: customerId, name: infoRow["customer.descriptive_name"], status: infoRow["customer.status"], manager: infoRow["customer.manager"], currency: infoRow["customer.currency_code"], time_zone: infoRow["customer.time_zone"], test_account: infoRow["customer.test_account"], source: ctx.config.customerId !== undefined ? "env" : "auto" }
-    : { id: customerId, note: "details unavailable (login-customer-id may be required for manager accounts)" };
+    : {
+        id: customerId,
+        // Carry Google's reason (already redacted by the error mapper) instead of guessing.
+        note:
+          info.status === "rejected"
+            ? `details unavailable (${info.reason instanceof Error ? info.reason.message.split("\n")[0] : "error"})`
+            : "details unavailable (no rows returned: not accessible, or a login-customer-id is required for manager accounts)",
+      };
   if (infoRow?.["customer.manager"] === true) out["hint"] = `manager account: set GOOGLE_ADS_LOGIN_CUSTOMER_ID=${customerId} when acting on it or its clients`;
 
   if (byStatus.status === "fulfilled" && byStatus.value.rows.length > 0) {

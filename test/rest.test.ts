@@ -214,6 +214,67 @@ describe("RestGoogleAdsClient", () => {
     }
   });
 
+  it("unwraps the array-wrapped error envelope of searchStream and names the Cloud project access problem", async () => {
+    // Live shape (2026-12): googleAds:searchStream answers a 403 as a one-element JSON array, which
+    // used to collapse to "HTTP 403" and hide Google's reason.
+    const envelope = {
+      error: {
+        code: 403,
+        message: "The caller does not have permission",
+        status: "PERMISSION_DENIED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+            errors: [{ errorCode: { authorizationError: "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION" }, message: "The Google Cloud project is only approved for use with test accounts. To access non-test accounts, apply for Explorer, Basic or Standard access." }],
+            requestId: "req-403",
+          },
+        ],
+      },
+    };
+    const c = client();
+    script.push((res) => {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(JSON.stringify([envelope]));
+    });
+    const error = await c.stream("customers/1/googleAds:searchStream", { query: "SELECT customer.id FROM customer" }).next().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ code: "AUTH_REQUIRED", message: expect.stringContaining("only approved for use with test accounts") });
+    const help = (error as { suggestions: string[] }).suggestions.join("\n");
+    expect(help).toContain("error_code: authorization_error.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION");
+    expect(help).toContain("console.cloud.google.com/google/ads-apis/overview");
+    // The same envelope as a plain object (googleAds:search) must produce the same answer.
+    script.push((res) => {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(JSON.stringify(envelope));
+    });
+    const plain = await c.request("POST", "customers/1/googleAds:search", { query: "SELECT customer.id FROM customer" }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(plain).toMatchObject({ code: "AUTH_REQUIRED", message: expect.stringContaining("only approved for use with test accounts") });
+
+    // Errors inside a 200 stream keep Google's own status instead of a hardcoded 400.
+    script.push((res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: 403, status: "PERMISSION_DENIED", message: "no", details: [] } }));
+    });
+    const inStream = await c.stream("customers/1/googleAds:searchStream", { query: "q" }).next().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(inStream).toMatchObject({ code: "AUTH_REQUIRED", message: expect.stringContaining("no") });
+  });
+
+  it("sends the legacy developer-token header only when one is configured", async () => {
+    await client({ developerToken: undefined }).request("GET", "customers:listAccessibleCustomers");
+    expect(last().headers["developer-token"]).toBeUndefined();
+    expect(last().headers["authorization"]).toBe("Bearer tok123");
+    await client().request("GET", "customers:listAccessibleCustomers");
+    expect(last().headers["developer-token"]).toBe("fake-dev-token");
+  });
+
   it("uses a static bearer token when configured and maps auth failures", async () => {
     const c = new RestGoogleAdsClient({ ...TEST_CONFIG, accessToken: "ya29.static", secrets: ["ya29.static"] }, { apiUrl: base, apiVersion: "v26", fetchImpl: fetch });
     await c.request("GET", "customers:listAccessibleCustomers");

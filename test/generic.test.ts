@@ -142,10 +142,13 @@ describe("home / resources / api / reference / discovery", () => {
     const unauth = out(await homeCommand([], unauthenticatedContext()));
     expect(unauth["auth"]).toBe("none");
     expect(String(unauth["setup"])).toContain("GOOGLE_APPLICATION_CREDENTIALS");
-    const noToken = contextFor(undefined, { developerToken: undefined });
+    // No developer token: the home view goes live (tokens were sunset on 2026-09-09) and does not report one.
+    const noToken = contextFor((call) => (call.path === "customers:listAccessibleCustomers" ? { body: { resourceNames: ["customers/1234567890"] } } : undefined), { developerToken: undefined });
     const nt = out(await homeCommand([], noToken.ctx));
-    expect(String(nt["developer_token"])).toContain("missing");
-    expect(noToken.calls).toHaveLength(0);
+    expect(nt["developer_token"]).toBeUndefined();
+    expect(nt["customer"]).toMatchObject({ id: "1234567890" });
+    expect(noToken.calls.length).toBeGreaterThan(0);
+    expect(out(await homeCommand([], contextFor().ctx))["developer_token"]).toContain("optional");
 
     const { ctx } = contextFor((call) => {
       if (call.path === "customers:listAccessibleCustomers") return { body: { resourceNames: ["customers/1234567890"] } };

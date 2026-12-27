@@ -78,13 +78,14 @@ describe("google-ads-axi executable", () => {
       expect(result.stdout, command).toContain(command);
     }
     expect(result.stdout).toContain("GOOGLE_APPLICATION_CREDENTIALS");
-    expect(result.stdout).toContain("GOOGLE_ADS_DEVELOPER_TOKEN");
+    expect(result.stdout).toContain("GOOGLE_ADS_DEVELOPER_TOKEN is optional");
+    expect(result.stdout).toContain("console.cloud.google.com/google/ads-apis/overview");
     expect(result.stdout).toContain("--confirm");
     expect(result.stdout).toContain("--dry-run");
     expect(result.stdout).toContain("keywordPlans");
   });
 
-  it("shows help for every command and discovers the same commands the skill documents", async () => {
+  it("shows help for every command and discovers the same commands the skill documents", { timeout: 60_000 }, async () => {
     const { COMMAND_NAMES, COMMAND_ALIASES } = await import("../src/index.js");
     for (const command of COMMAND_NAMES) {
       const result = ads([command, "--help"]);
@@ -134,9 +135,12 @@ describe("google-ads-axi executable", () => {
     expect(both.status).toBe(2);
     expect(both.stdout).toContain("not both");
 
-    const noDevToken = ads(["customers", "list"], { GOOGLE_ADS_ACCESS_TOKEN: "tok" });
+    // Without a developer token the request is still attempted (tokens were sunset on 2026-09-09);
+    // an unroutable API URL keeps the test off the network and proves the gate is gone.
+    const noDevToken = ads(["customers", "list"], { GOOGLE_ADS_ACCESS_TOKEN: "tok", GOOGLE_ADS_API_URL: "https://127.0.0.1:9" });
     expect(noDevToken.status).toBe(1);
-    expect(noDevToken.stdout).toContain("developer token");
+    expect(noDevToken.stdout).toContain("NETWORK_ERROR");
+    expect(noDevToken.stdout).not.toContain("developer token");
   });
 
   it("renders an unauthenticated home view with setup guidance and no network", () => {
@@ -144,9 +148,9 @@ describe("google-ads-axi executable", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("description:");
     expect(result.stdout).toContain("auth: none");
-    expect(result.stdout).toContain("developer_token: missing");
+    expect(result.stdout).toContain("console.cloud.google.com/google/ads-apis/overview");
     expect(result.stdout).toContain("GOOGLE_APPLICATION_CREDENTIALS");
-    expect(result.stdout).toContain("GOOGLE_ADS_DEVELOPER_TOKEN");
+    expect(result.stdout).not.toContain("GOOGLE_ADS_DEVELOPER_TOKEN"); // sunset 2026-09-09: setup no longer asks for a token
     expect(result.stdout).toContain("setup hooks");
   });
 

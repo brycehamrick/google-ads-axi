@@ -53,11 +53,11 @@ describe("lib/env", () => {
 });
 
 describe("lib/auth", () => {
-  it("demands credentials and then a developer token, before any network call", () => {
+  it("demands credentials before any network call; a developer token is optional (sunset 2026-09-09)", () => {
     const ctx = unauthenticatedContext();
     expect(() => requireAuth(ctx, "google-ads-axi search")).toThrow(/needs Google credentials/);
     const withCreds = { config: { ...TEST_CONFIG, developerToken: undefined } };
-    expect(() => requireAuth({ config: withCreds.config }, "google-ads-axi search")).toThrow(/developer token/);
+    expect(() => requireAuth({ config: withCreds.config }, "google-ads-axi search")).not.toThrow();
     expect(() => requireAuth({ config: { ...TEST_CONFIG, credentialsPath: undefined, credentialType: undefined, accessToken: "t" } }, "x")).not.toThrow();
     expect(() => requireWrite({ config: { ...TEST_CONFIG, readOnly: true } }, "c", "create x")).toThrow(/GOOGLE_ADS_READ_ONLY/);
     expect(() => requireWrite({ config: TEST_CONFIG }, "c", "create x")).not.toThrow();
@@ -106,7 +106,8 @@ describe("api/errors", () => {
     expect(validation.suggestions.join("\n")).toContain("`google-ads-axi fields <resource>`");
     expect(validation.suggestions.join("\n")).toContain("Google request id: req-1");
     expect(httpError(403, envelope, ctx).code).toBe("AUTH_REQUIRED");
-    expect(httpError(403, envelope, ctx).suggestions.join("\n")).toContain("developer token is not approved");
+    expect(httpError(403, envelope, ctx).suggestions.join("\n")).toContain("Google Cloud project");
+    expect(httpError(403, envelope, ctx).suggestions.join("\n")).toContain("error_codes:");
     expect(httpError(404, { error: { message: "x" } }, ctx).code).toBe("NOT_FOUND");
     expect(httpError(409, {}, ctx).code).toBe("CONFLICT");
     expect(httpError(429, {}, ctx).code).toBe("RATE_LIMITED");

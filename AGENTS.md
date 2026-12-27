@@ -29,7 +29,7 @@ Keep the AXI principles in mind for every change:
 ## Hard rules
 
 - **Never commit secrets or account data.** `GOOGLE_APPLICATION_CREDENTIALS`
-  and `GOOGLE_ADS_DEVELOPER_TOKEN` stay in the environment. Never echo key
+  and (legacy) `GOOGLE_ADS_DEVELOPER_TOKEN` stay in the environment. Never echo key
   contents, tokens, developer tokens, customer ids from a real account, or
   campaign data into files, tests, docs, or examples. Tests use the
   placeholder ids `1234567890` / `customers/123/...` and `example.com` URLs.

@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { AxiError } from "axi-sdk-js";
 import { SCOPE } from "../lib/env.js";
 import { VERSION } from "../version.js";
+import { asRecord } from "./client.js";
 import { httpError, toAxiError } from "./errors.js";
 const MAX_RETRIES = 1;
 const DEFAULT_RETRY_MS = 1_500;
@@ -249,9 +250,13 @@ export class RestGoogleAdsClient {
             const text = await response.text();
             throw httpError(response.status, parseJson(text), ctx, response.headers.get("request-id") ?? undefined);
         }
+        // Errors inside a 200 stream carry their own status (400 invalid query, 403 authorization, ...).
         const check = (batch) => {
-            if ("error" in batch)
-                throw httpError(400, batch, ctx);
+            if ("error" in batch) {
+                const envelope = asRecord(batch["error"]);
+                const code = envelope?.["code"];
+                throw httpError(typeof code === "number" ? code : 400, batch, ctx);
+            }
             return batch;
         };
         if (response.body === null) {

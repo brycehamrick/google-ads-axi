@@ -44,7 +44,7 @@ No credentials are needed for any of these, in either tool.
 |---|---|
 | Application Default Credentials: `GOOGLE_APPLICATION_CREDENTIALS` (service account or authorized user key) or any ADC source, via `google.auth.default(scopes=[GoogleAds])` | `GOOGLE_APPLICATION_CREDENTIALS` / ADC through `google-auth-library` with the same `https://www.googleapis.com/auth/adwords` scope. |
 | Remote OAuth (FastMCP HTTP mode with `GOOGLE_ADS_MCP_OAUTH_CLIENT_ID` / `_SECRET`; the server receives the user's access token) | `GOOGLE_ADS_ACCESS_TOKEN=<token>` accepts any pre-minted OAuth or ADC token. An interactive `auth login` (user OAuth flow) is **not implemented yet**; mint a token with `gcloud auth application-default print-access-token --scopes=https://www.googleapis.com/auth/adwords` in the meantime. |
-| `GOOGLE_ADS_DEVELOPER_TOKEN` | `GOOGLE_ADS_DEVELOPER_TOKEN` (required for every API call). |
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | `GOOGLE_ADS_DEVELOPER_TOKEN` - **optional** since Google sunset developer tokens on 2026-09-09 (sent when set, ignored by the API). The MCP's `utils.py` still requires it. API access (Test / Explorer / Basic / Standard) is granted per Google Cloud project of the credentials. |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` or `--login-customer-id`. |
 
 Extras: `GOOGLE_ADS_CUSTOMER_ID` / `--customer` (the MCP takes `customer_id` per call; the CLI falls back to auto-detect when exactly one account is accessible), `--linked-customer-id`, `GOOGLE_ADS_READ_ONLY`, `GOOGLE_ADS_API_URL`, `GOOGLE_ADS_TIMEOUT_MS`.

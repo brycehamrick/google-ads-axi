@@ -76,7 +76,10 @@ function locationOf(location: unknown): string | undefined {
 /** Extract GoogleAdsFailure errors + request id + ErrorInfo from an error body. */
 export function parseErrorBody(body: unknown): ParsedErrorBody {
   const parsed: ParsedErrorBody = { failures: [] };
-  const error = isRecord(body) ? (isRecord(body["error"]) ? body["error"] : body) : undefined;
+  // googleAds:searchStream answers errors as a one-element JSON array (its response is a stream of
+  // objects); the envelope itself is identical to the non-streaming one.
+  const source = Array.isArray(body) ? (body.find((element) => isRecord(element) && isRecord(element["error"])) ?? body[0]) : body;
+  const error = isRecord(source) ? (isRecord(source["error"]) ? source["error"] : source) : undefined;
   if (error === undefined) return parsed;
   if (typeof error["status"] === "string") parsed.status = error["status"];
   if (typeof error["message"] === "string") parsed.message = error["message"];
@@ -117,7 +120,11 @@ export function partialFailures(body: Record<string, unknown>): GoogleAdsFailure
 
 /** Extra hints keyed on the flattened error code or reason (case-insensitive: enum names arrive as written by Google). */
 const ERROR_HINTS: Array<[RegExp, string]> = [
-  [/developer_token_(permission_denied|not_approved|prohibited|invalid)/i, "The developer token is not approved for this project or account: check GOOGLE_ADS_DEVELOPER_TOKEN in the API Center and the API access level"],
+  [
+    /cloud_project_not_approved_for_production|developer_token_not_approved|only_approved_for_test_accounts|test_account/i,
+    "The Google Cloud project owning these credentials only has Test access: apply for Explorer or Basic access at https://console.cloud.google.com/google/ads-apis/overview (access levels are per Cloud project since developer tokens were sunset on 2026-09-09), or use a Google Ads test account",
+  ],
+  [/developer_token_(permission_denied|not_approved|prohibited|invalid)|action_not_permitted/i, "Check the API access level of the Google Cloud project owning these credentials (Explorer / Basic / Standard) at https://console.cloud.google.com/google/ads-apis/overview; developer tokens themselves are no longer used"],
   [/user_permission_denied|authorization_error\.user_not_associated|unauthorized_customer|customer_not_found|invalid_customer/i, "Add the credentials' identity (service account email or user) to the Google Ads account with the needed access level, or pass --login-customer-id <manager id> when accessing through a manager"],
   [/login_customer|requested_metrics_for_manager|customer_management/i, "Manager accounts need --login-customer-id set to the manager's own id; metrics are only available on client accounts"],
   [/query_error|request_error\.(unknown_field|required_field_missing|invalid_page_token|page_token_not_valid_in_query)|field_mask_error/i, "Check field names and syntax with `google-ads-axi fields <resource>` and the GAQL grammar (https://developers.google.com/google-ads/api/docs/query/grammar)"],
@@ -194,12 +201,15 @@ export function httpError(status: number, body: unknown, ctx: ErrorContext, requ
   switch (axiCodeForStatus(status)) {
     case "VALIDATION_ERROR":
       return new AxiError(`Google Ads rejected the request: ${message}`, "VALIDATION_ERROR", [...new Set(help)]);
-    case "AUTH_REQUIRED":
-      return new AxiError(`Google Ads rejected authentication/authorization: ${message}`, "AUTH_REQUIRED", [
-        ...hintsFor(parsed),
-        "Check GOOGLE_APPLICATION_CREDENTIALS / GOOGLE_ADS_ACCESS_TOKEN and GOOGLE_ADS_DEVELOPER_TOKEN",
-        ...(requestIdFinal !== undefined ? [`Google request id: ${requestIdFinal}`] : []),
-      ]);
+    case "AUTH_REQUIRED": {
+      // Authorization failures are usually account access, not bad credentials: say what Google said first.
+      const authHelp: string[] = [];
+      if (codes.length > 0) authHelp.push(`error_code${codes.length > 1 ? "s" : ""}: ${codes.join(", ")}`);
+      authHelp.push(...hintsFor(parsed));
+      authHelp.push("Check GOOGLE_APPLICATION_CREDENTIALS / GOOGLE_ADS_ACCESS_TOKEN and GOOGLE_ADS_DEVELOPER_TOKEN");
+      if (requestIdFinal !== undefined) authHelp.push(`Google request id: ${requestIdFinal}`);
+      return new AxiError(`Google Ads rejected authentication/authorization: ${message}`, "AUTH_REQUIRED", dedupe(authHelp));
+    }
     case "NOT_FOUND":
       return new AxiError(`Google Ads resource not found: ${message}`, "NOT_FOUND", dedupe([...help, "Verify the id with `google-ads-axi search` or `google-ads-axi customers list`"]));
     case "CONFLICT":

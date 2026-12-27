@@ -5,6 +5,7 @@ import { SCOPE, type GoogleAdsConfig } from "../lib/env.js";
 import { VERSION } from "../version.js";
 import type { HttpVerb } from "./catalog.js";
 import type { CallOptions, GoogleAdsClient, RawResponse, UploadFile } from "./client.js";
+import { asRecord } from "./client.js";
 import { httpError, toAxiError } from "./errors.js";
 
 /**
@@ -13,7 +14,8 @@ import { httpError, toAxiError } from "./errors.js";
  *
  * - Every call carries `Authorization` (service account / ADC via
  *   google-auth-library, or a pre-minted GOOGLE_ADS_ACCESS_TOKEN),
- *   `developer-token`, and `login-customer-id` when configured.
+ *   the legacy `developer-token` only when configured (ignored by the API since
+ *   the 2026-09-09 sunset), and `login-customer-id` when configured.
  * - `stream` decodes the newline-or-concatenated JSON batches that
  *   `googleAds:searchStream` returns and yields them one by one, so callers
  *   can stop early without downloading the whole report.
@@ -280,8 +282,13 @@ export class RestGoogleAdsClient implements GoogleAdsClient {
       const text = await response.text();
       throw httpError(response.status, parseJson(text), ctx, response.headers.get("request-id") ?? undefined);
     }
+    // Errors inside a 200 stream carry their own status (400 invalid query, 403 authorization, ...).
     const check = (batch: Record<string, unknown>): Record<string, unknown> => {
-      if ("error" in batch) throw httpError(400, batch, ctx);
+      if ("error" in batch) {
+        const envelope = asRecord(batch["error"]);
+        const code = envelope?.["code"];
+        throw httpError(typeof code === "number" ? code : 400, batch, ctx);
+      }
       return batch;
     };
     if (response.body === null) {
