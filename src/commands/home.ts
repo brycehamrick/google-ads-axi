@@ -118,12 +118,22 @@ export async function homeCommand(_args: string[], ctx: CommandContext): Promise
     return out;
   }
 
-  const [byStatus, top] = await Promise.all([
+  // GAQL never collapses rows: `FROM campaign` is one row per campaign, so account totals come from
+  // `FROM customer` and the per-status overview is summed here from the per-campaign rows.
+  const [totals, byCampaign, top] = await Promise.all([
     settle(
       runSearch(ctx, {
         ...opts,
         customerId,
-        maxRows: 10,
+        maxRows: 1,
+        query: "SELECT metrics.clicks, metrics.impressions, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM customer WHERE segments.date DURING LAST_7_DAYS",
+      }),
+    ),
+    settle(
+      runSearch(ctx, {
+        ...opts,
+        customerId,
+        maxRows: 10_000,
         query: "SELECT campaign.status, metrics.clicks, metrics.impressions, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS",
       }),
     ),
@@ -137,18 +147,35 @@ export async function homeCommand(_args: string[], ctx: CommandContext): Promise
     ),
   ]);
 
-  if (byStatus.status === "fulfilled" && byStatus.value.rows.length > 0) {
-    out["last_7_days"] = stableRows(
-      byStatus.value.rows.map((row) => ({
-        campaigns_status: row["campaign.status"],
-        clicks: row["metrics.clicks"] ?? 0,
-        impressions: row["metrics.impressions"] ?? 0,
-        cost_micros: row["metrics.cost_micros"] ?? 0,
-        conversions: row["metrics.conversions"] ?? 0,
-      })),
-    );
-  } else if (byStatus.status === "rejected") {
-    out["last_7_days"] = `unavailable (${firstLine(byStatus.reason)})`;
+  const totalRow = totals.status === "fulfilled" ? totals.value.rows[0] : undefined;
+  if (totalRow !== undefined) {
+    out["last_7_days"] = {
+      clicks: totalRow["metrics.clicks"] ?? 0,
+      impressions: totalRow["metrics.impressions"] ?? 0,
+      cost_micros: totalRow["metrics.cost_micros"] ?? 0,
+      conversions: totalRow["metrics.conversions"] ?? 0,
+      conversions_value: totalRow["metrics.conversions_value"],
+    };
+  } else if (totals.status === "rejected") {
+    out["last_7_days"] = `unavailable (${firstLine(totals.reason)})`;
+  }
+
+  if (byCampaign.status === "fulfilled" && byCampaign.value.rows.length > 0) {
+    const sum = new Map<string, { campaigns: number; clicks: number; cost_micros: number }>();
+    for (const row of byCampaign.value.rows) {
+      const status = String(row["campaign.status"] ?? "UNKNOWN");
+      const bucket = sum.get(status) ?? { campaigns: 0, clicks: 0, cost_micros: 0 };
+      bucket.campaigns += 1;
+      bucket.clicks += Number(row["metrics.clicks"] ?? 0);
+      bucket.cost_micros += Number(row["metrics.cost_micros"] ?? 0);
+      sum.set(status, bucket);
+    }
+    out["campaigns_by_status"] = [...sum.entries()]
+      .map(([status, b]) => ({ status, campaigns: b.campaigns, clicks: b.clicks, cost_micros: b.cost_micros }))
+      .sort((a, b) => b.cost_micros - a.cost_micros || b.campaigns - a.campaigns);
+    if (byCampaign.value.truncated) out["campaigns_by_status_note"] = "summed from the first 10000 campaigns";
+  } else if (byCampaign.status === "rejected") {
+    out["campaigns_by_status"] = `unavailable (${firstLine(byCampaign.reason)})`;
   }
   if (top.status === "fulfilled") {
     out["top_campaigns"] = stableRows(

@@ -126,6 +126,10 @@ against a real account in CI or agent sessions.
   plain object. `JsonStreamParser` handles that array framing and concatenated
   objects; `test/rest.test.ts` must script the array framing (a concatenated
   fake hid a 0-rows bug on every GAQL command until the first live run).
+- GAQL returns one row per FROM-resource instance (never per selected attribute): `FROM campaign`
+  is one row per campaign even when only `campaign.status` + metrics are selected, so status
+  totals are summed client-side (home view) and account totals come from `FROM customer ...
+  WHERE segments.date ...`, which is a single row. Metrics are refused on manager accounts.
 - REST + proto3 JSON: int64 arrives as strings (`clean()` / `numericString()`
   turn them into numbers in `src/lib/present.ts`), enums are names
   (`ENABLED`), field names are camelCase on the wire. GAQL uses snake_case.

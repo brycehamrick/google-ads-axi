@@ -154,14 +154,27 @@ describe("home / resources / api / reference / discovery", () => {
       if (call.path === "customers:listAccessibleCustomers") return { body: { resourceNames: ["customers/1234567890"] } };
       if (call.kind !== "stream") return undefined;
       const q = String((call.body as Record<string, unknown>)["query"]);
+      // GAQL returns one row per campaign; the account total is the separate `FROM customer ... WHERE segments.date` query.
+      if (q.includes("FROM customer WHERE segments.date")) return { stream: [{ results: [{ metrics: { clicks: "9", impressions: "120", costMicros: "300", conversions: 2, conversionsValue: 42.5 } }] }] };
       if (q.includes("FROM customer")) return { stream: [{ results: [{ customer: { id: "1234567890", descriptiveName: "Acme", manager: false, currencyCode: "USD", timeZone: "Etc/UTC", status: "ENABLED", testAccount: false } }] }] };
       if (q.includes("ORDER BY metrics.cost_micros")) return { stream: [{ results: [{ campaign: { id: "1", name: "Top", status: "ENABLED" }, metrics: { clicks: "5", costMicros: "250" } }] }] };
-      if (q.includes("campaign.status, metrics")) return { stream: [{ results: [{ campaign: { status: "ENABLED" }, metrics: { clicks: "5", impressions: "100", costMicros: "250", conversions: 1 } }] }] };
+      if (q.includes("campaign.status, metrics")) {
+        return {
+          stream: [
+            { results: [{ campaign: { status: "ENABLED" }, metrics: { clicks: "5", costMicros: "250", impressions: "100", conversions: 1 } }, { campaign: { status: "PAUSED" }, metrics: { clicks: "4", costMicros: "50", impressions: "20", conversions: 1 } }] },
+            { results: [{ campaign: { status: "ENABLED" }, metrics: { clicks: "0", costMicros: "0", impressions: "0", conversions: 0 } }] },
+          ],
+        };
+      }
       return { stream: [{ results: [] }] };
     }, { customerId: undefined });
     const home = out(await homeCommand([], ctx));
     expect(home["customer"]).toMatchObject({ id: "1234567890", name: "Acme", source: "auto" });
-    expect(rows(home["last_7_days"])[0]).toMatchObject({ campaigns_status: "ENABLED", clicks: 5 });
+    expect(home["last_7_days"]).toEqual({ clicks: 9, impressions: 120, cost_micros: 300, conversions: 2, conversions_value: 42.5 });
+    expect(rows(home["campaigns_by_status"])).toEqual([
+      { status: "ENABLED", campaigns: 2, clicks: 5, cost_micros: 250 },
+      { status: "PAUSED", campaigns: 1, clicks: 4, cost_micros: 50 },
+    ]);
     expect(rows(home["top_campaigns"])[0]).toMatchObject({ id: 1, name: "Top" });
     expect(helpOf(home)).toContain("google-ads-axi search");
 
